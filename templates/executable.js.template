@@ -1,0 +1,30 @@
+{% const out = value => doc.writeRaw(value), literal = value => out(JSON.stringify(value)); %}"use strict";
+const targets = [
+{% for (const [index, target] of data.targets.entries()) { %}
+  runtime.bind({% literal(target.scope); %}, async function({% out(target.scope.join(', ')); %}) {
+{% if (target.type === 'js') { out(target.body); } else { %}
+    return {
+{% for (const binding of target.bindings) { %}
+      [{% literal(binding.key); %}]: {% if (binding.helper) { %}await (async () => {
+{% out(binding.helper.body); %}
+        return {% out(binding.helper.name); %};
+      })(){% } else { out(binding.value); } %},
+{% } %}
+    };
+{% } %}
+  }{% if (target.type !== 'js') { %}, (args, signal) => runtime.{% out(target.type); %}({% literal(index); %}, args, signal){% } %}),
+{% } %}
+];
+return {
+  targets,
+{% if (data.kind === 'contract') { %}
+  execute(args, options, signal) {
+    const callbacks = {
+{% for (const [index, target] of data.targets.entries()) { %}
+      [{% literal(target.name); %}]: runtime.callback({% literal(index); %}, targets[{% literal(index); %}], args, signal),
+{% } %}
+    };
+    return runtime.prompt(args, options, signal, callbacks, {% literal(data.targets.find(t => t.terminal).name); %});
+  },
+{% } %}
+};

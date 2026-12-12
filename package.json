@@ -1,0 +1,37 @@
+{
+  "name": "@p10i/contractor",
+  "version": "0.1.0",
+  "description": "Markdown processors and agent contracts for Rundown",
+  "type": "module",
+  "engines": {
+    "node": ">=22.15.0"
+  },
+  "exports": {
+    ".": {
+      "types": "./index.d.mts",
+      "import": "./index.mjs"
+    },
+    "./commands": "./sources/commands.md"
+  },
+  "files": [
+    "templates",
+    "sources",
+    "index.mjs",
+    "index.d.mts",
+    "examples"
+  ],
+  "rundown": {
+    "commands": "./sources/commands.md"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@p10i/do-md": "2.0.0-rc.2",
+    "@p10i/rundown": "2.0.0-rc.5",
+    "acorn": "8.15.0"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2"
+  }
+}
