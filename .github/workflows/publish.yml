@@ -1,0 +1,43 @@
+name: Publish Contractor to npm
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+          cache: npm
+      - name: Verify package and select npm dist-tag
+        id: release
+        run: |
+          node --input-type=module <<'NODE'
+          import { readFileSync, appendFileSync } from 'node:fs';
+          const { name, version } = JSON.parse(readFileSync('package.json', 'utf8'));
+          const lock = JSON.parse(readFileSync('package-lock.json', 'utf8'));
+          const match = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(alpha|rc)\.(?:0|[1-9]\d*))?$/.exec(version);
+          if (!match || name !== '@p10i/contractor' || process.env.GITHUB_REF_NAME !== `v${version}` || lock.version !== version || lock.packages[''].version !== version) {
+            throw Error('Expected a matching Contractor version in the Git tag, manifest and lockfile');
+          }
+          appendFileSync(process.env.GITHUB_OUTPUT, `channel=${match[1] ?? 'latest'}\n`);
+          NODE
+      - run: npm ci
+      - run: npm pack --dry-run
+      - run: npm publish --access public --provenance --tag "${{ steps.release.outputs.channel }}"

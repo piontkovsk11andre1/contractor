@@ -63,3 +63,10 @@ const result = await execute({
 A required `function` parameter must be a callable JavaScript value. CLI and MCP reject names or strings in its place. A processor may construct the function itself, as the review example does. The agent sees only the callback tools declared by its contract. Execution does not serialize the function or send it in the prompt.
 
 Run `npm test` for the local end-to-end review, including a stdio ACP fixture and actual scoped MCP callbacks. No hosted model is needed.
+## Publishing to npm
+
+GitHub Actions checks pushes and pull requests on Linux and Windows using Node 22.15, 24, and 26. A pushed version tag runs the same checks before `.github/workflows/publish.yml` publishes `@p10i/contractor` with npm provenance.
+
+Configure npm trusted publishing for **GitHub Actions**, owner `piontkovsk11andre1`, repository `contractor`, workflow filename `publish.yml`, with no environment name. The workflow uses GitHub OIDC. If npm requires an existing package to configure its trusted publisher, bootstrap the first public version under the `@p10i` scope and use the workflow for the next version.
+
+To release, commit matching versions in `package.json` and `package-lock.json`, push that commit, then push its exact `v<version>` tag. For example, `v0.1.0` publishes on `latest`; `v0.1.0-alpha.1` and `v0.1.0-rc.1` publish on `alpha` and `rc` respectively. A GitHub Release is not required.
