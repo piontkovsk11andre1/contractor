@@ -71,10 +71,11 @@ test('validate points to the offending binding, helper, setting or command headi
   ]){
     const path=join(dir,file.slice('examples/review/'.length));
     const original=await readFile(file,'utf8'),changed=original.replace(old,replacement);
-    assert.ok(changed.includes(marker));await writeFile(path,changed);
+    const lines=changed.replaceAll('\r\n','\n');
+    assert.ok(lines.includes(marker));await writeFile(path,changed);
     const result=await validate({definition:path});const [error]=result.diagnostics;
     assert.equal(result.valid,false);assert.match(error.message,pattern);assert.equal(error.file,path);
-    assert.equal(error.line,changed.slice(0,changed.indexOf(marker)).split('\n').length);
+    assert.equal(error.line,lines.slice(0,lines.indexOf(marker)).split('\n').length);
     await writeFile(path,original);
   }
 });
