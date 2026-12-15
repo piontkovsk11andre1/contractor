@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,7 +36,7 @@ test("validate linked definitions and report a source diagnostic for a bad bindi
   );
   const r = await validate({ definition: path });
   assert.equal(r.valid, false);
-  assert.equal(r.diagnostics[0].file, path);
+  assert.equal(r.diagnostics[0].file, await realpath(path));
   assert.match(r.diagnostics[0].message, /Unknown argument source/);
 });
 test("match is standalone; no matches and multiple occurrences have independent reports", async (t) => {
@@ -74,7 +74,7 @@ test('validate points to the offending binding, helper, setting or command headi
     const lines=changed.replaceAll('\r\n','\n');
     assert.ok(lines.includes(marker));await writeFile(path,changed);
     const result=await validate({definition:path});const [error]=result.diagnostics;
-    assert.equal(result.valid,false);assert.match(error.message,pattern);assert.equal(error.file,path);
+    assert.equal(result.valid,false);assert.match(error.message,pattern);assert.equal(error.file,await realpath(path));
     assert.equal(error.line,lines.slice(0,lines.indexOf(marker)).split('\n').length);
     await writeFile(path,original);
   }
@@ -105,7 +105,7 @@ test("validation checks handler syntax without running it; execution passes the 
   ].join('\n\n');
   await writeFile(path,definition.replace('await deliver(text);','await deliver(;'));
   const bad = await validate({definition:path});
-  assert.equal(bad.valid,false);assert.equal(bad.diagnostics[0].file,path);
+  assert.equal(bad.valid,false);assert.equal(bad.diagnostics[0].file,await realpath(path));
   await writeFile(path,definition);
   assert.equal((await validate({definition:path})).valid,true);
   const text = 'Quotes: "` and template text: {% doc.writeRaw(1); %}', received=[];
