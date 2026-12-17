@@ -4,6 +4,8 @@
 
 ## Commands
 
+From your project directory, run `npx @p10i/contractor validate ./Contracts/Review.md`. The `contractor` executable selects its bundled Rundown catalog; document paths are relative to your working directory.
+
 Every section of a processor or contract can have zero or more descriptive paragraphs, including **Session Configuration**, individual actions, callbacks, and local helpers. Ordinary Markdown and bold lead-ins such as **Note:** are fine. Only the fenced prompt becomes agent instructions. The labels **Contract:** and **Command:** introduce linked targets.
 
 `validate` checks known argument types across calls and reports the source row when a binding is incompatible. Dynamic captures and value constraints are checked when used. A linked JS helper must define the named function at the top level of its fence (a function declaration or a variable initialized with a function or arrow). Session configuration on a target is valid only for a contract call.

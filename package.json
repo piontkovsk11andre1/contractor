@@ -1,6 +1,6 @@
 {
   "name": "@p10i/contractor",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Markdown processors and agent contracts for Rundown",
   "repository": {
     "type": "git",
@@ -10,6 +10,9 @@
     "access": "public"
   },
   "type": "module",
+  "bin": {
+    "contractor": "bin/contractor.mjs"
+  },
   "engines": {
     "node": ">=22.15.0"
   },
@@ -21,6 +24,7 @@
     "./commands": "./sources/commands.md"
   },
   "files": [
+    "bin",
     "templates",
     "sources",
     "index.mjs",
