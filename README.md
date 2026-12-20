@@ -1,74 +1,79 @@
 # Contractor
 
-`@p10i/contractor` is a Rundown application and JavaScript library for Markdown processors and agent contracts. A processor finds passages and takes actions. A contract renders an agent prompt and completes through a named callback. See the [booking review example](examples/review/README.md) for both document formats.
+Contractor lets you define an agent’s task in Markdown and decide what counts as success. For example, an agent reviewing a booking rule can check a quotation and submit a finding. The review completes when the finding has been recorded, not simply when the agent stops talking.
 
-## Commands
+A **contract** defines the prompt, the parameters it accepts, and the callbacks the agent can call. A **processor** finds passages in source documents and runs an ordered list of actions for each match. Use a processor when you need to find the input; call the contract directly when you already have it.
 
-From your project directory, run `npx @p10i/contractor validate ./Contracts/Review.md`. The `contractor` executable selects its bundled Rundown catalog; document paths are relative to your working directory.
+## Try it without an agent
 
-Every section of a processor or contract can have zero or more descriptive paragraphs, including **Session Configuration**, individual actions, callbacks, and local helpers. Ordinary Markdown and bold lead-ins such as **Note:** are fine. Only the fenced prompt becomes agent instructions. The labels **Contract:** and **Command:** introduce linked targets.
-
-`validate` checks known argument types across calls and reports the source row when a binding is incompatible. Dynamic captures and value constraints are checked when used. A linked JS helper must define the named function at the top level of its fence (a function declaration or a variable initialized with a function or arrow). Session configuration on a target is valid only for a contract call.
-
-The document grammar lives in the do-md readers [processor.md](templates/processor.md), [contract.md](templates/contract.md), and [target.md](templates/target.md). The last reader is shared by actions and callbacks. The [Rundown modules](sources/modules/) resolve those readers’ captures, validate linked definitions, run actions, and manage contract execution. The JavaScript entry point calls those same modules.
-
-`validate` stops after reading the definition, checking its links and checking JavaScript syntax. `execute` uses the same reader and checks, then renders the validated data through the [JavaScript output template](templates/executable.js.template). Contractor loads the generated program in memory and supplies the invocation arguments when it runs. Nested contracts follow the same path; `run` also uses the output template for processor actions.
-
-From this package directory, install with `npm ci` (Node 22.15 or later). Rundown discovers [the catalog](sources/commands.md) from `package.json`:
+From your project directory, install Contractor (Node.js 22.15 or later). The package includes a [working review example](examples/review/README.md). Copy it into your project so you can edit the documents and rerun the commands:
 
 ```sh
-npm exec -- rundown validate 'examples/review/Processors/Review Requests.md'
-npm exec -- rundown match 'examples/review/Processors/Review Requests.md' --sources '["examples/review/Notes.md"]'
+npm install @p10i/contractor
+cp -R node_modules/@p10i/contractor/examples/review ./booking-review
+npx @p10i/contractor validate './booking-review/Processors/Review Requests.md'
+npx @p10i/contractor match './booking-review/Processors/Review Requests.md' --sources '["booking-review/Notes.md"]'
 ```
 
-| Command | Inputs | Result |
+`validate` returns `{"valid":true,"diagnostics":[]}`. `match` reports the location of the review request and captures the sentence “Customers can cancel their booking shortly before departure.” Edit that sentence in `Notes.md` and run `match` again to see the capture change.
+
+## Choose a command
+
+| Command | Use it to | Result |
 | --- | --- | --- |
-| `validate` | `definition` | `{valid, diagnostics}`. Each diagnostic identifies a file, line, and problem. Checks linked contracts and directly named catalog commands without running their handlers. |
-| `match` | Processor `definition`, `sources` | `{matches}`. Each match includes path, start and end offsets, line, column, and named captures. An empty list is a successful dry run. |
-| `run` | Processor `definition`, `sources`, optional `parameters` and `settings` | `{status:"completed"}` after executing the actions in order for every match. Errors identify the failing action and source; previous effects are not replayed. |
-| `execute` | Contract `definition`, optional `parameters` and `settings` | `{status:"completed"}` when the terminal callback succeeds; `{status:"no-result"}` when the agent finishes without it. Execution errors use Rundown's normal error channel. |
+| `validate` | Check a processor or contract, including linked definitions and argument mappings. | Diagnostics with file and line; no handlers run. |
+| `match` | See where a processor’s pattern matches your source files. | Locations and named captures; no actions run. |
+| `run` | Read source files and run the processor’s actions for each match. | Execution status, or an error identifying the failing action and passage. |
+| `execute` | Give a contract its arguments directly. | `completed` when its terminal callback succeeds, or `no-result` if the turn ends without it. |
 
-`run` reads its own source files. A `match` report is not an input to `run`. The parameter values passed to a command are named arguments, not reports of business data.
+`match` is an independent dry run. `run` reads the sources itself and does not consume a match report. Findings and other work products are written by actions and callbacks; the execution status tells you whether the work finished.
 
-The same catalog is available to other Rundown projects as `npm:@p10i/contractor/commands`. Use `rundown --mcp` to serve a registered catalog over stdio. Contractor definitions and their linked code are trusted executable documents: grant catalog access only to callers trusted to select and execute those files. Captures and callback arguments are values, not executable document definitions.
+## Run the review with an agent
 
-## Running with an agent
-
-For CLI or MCP execution, set `CONTRACTOR_ACP_CONNECTION` in the **host process environment** to a JSON Rundown ACP connection, for example `{"command":"my-acp-agent","args":[]}`. Use an actual installed ACP agent and replace the example model IDs with advertised IDs (or omit those model rows). Then:
+The host starts an agent through the **Agent Client Protocol (ACP)**. In the following shell example, replace `my-acp-agent` with your installed agent’s executable and supply any arguments it needs. In your copy of **Review Requests.md** and **Review.md**, remove the illustrative `model` rows to use the agent’s default, or replace them with model IDs your agent advertises.
 
 ```sh
-npm exec -- rundown run 'examples/review/Processors/Review Requests.md' --sources '["examples/review/Notes.md"]' --parameters '{"criteria":"Is the cancellation deadline clear?"}'
+export CONTRACTOR_ACP_CONNECTION='{"command":"my-acp-agent","args":[]}'
+npx @p10i/contractor run './booking-review/Processors/Review Requests.md' \
+  --sources '["booking-review/Notes.md"]' \
+  --parameters '{"criteria":"Can the customer tell exactly when cancellation closes?"}'
 ```
 
-`--settings` supplies JSON session defaults. A call site can override them; the called contract’s own **Session Configuration** wins for its prompt. A resumed session ID is not inherited by a nested contract. Each call gets its own callbacks and terminal rule. An unsuccessful child cannot complete its parent. External MCP servers come from the optional **Tools** table; header and environment values may reference host environment variables with `${NAME}`.
+Follow the work through three documents:
 
-## JavaScript
+- [Review Requests](examples/review/Processors/Review%20Requests.md) captures the passage, logs a citation, and passes the passage and a quote-checking function to Review.
+- [Review](examples/review/Contracts/Review.md) gives the agent a `checkQuote` callback. Its `submitReview` callback sends the finding to Record Finding, forwarding the original quote checker.
+- [Record Finding](examples/review/Contracts/Record%20Finding.md) records the finding through a named Rundown command. If that command fails, the parent review cannot report success from that submission.
 
-Import `validate`, `match`, `run`, or `execute` from `@p10i/contractor`. The first argument uses the command inputs above. The optional second argument supplies host capabilities such as `cwd`, `signal`, and the ACP `connection`. Inside a Rundown handler, pass its `context` to use the existing invocation scope.
+Only the fenced prompt is sent as instructions to the agent. Other paragraphs document the workflow for readers. **Session Configuration** on a contract call overrides the user’s `--settings`; the called contract’s own settings take precedence for its prompt. The optional **Tools** table declares external MCP servers using Streamable HTTP or stdio.
+
+## Use a contract from JavaScript
+
+When your application already has the passage, call `execute` directly. Function parameters are actual JavaScript functions: the agent supplies the quotation, and your application checks it against the original text.
 
 ```js
 import { execute } from '@p10i/contractor';
 
 const subject = 'Customers may cancel until noon.';
 const result = await execute({
-  definition: 'examples/review/Contracts/Review.md',
+  definition: 'booking-review/Contracts/Review.md',
   parameters: {
     subject,
     criteria: 'Is the timezone clear?',
     checkQuote(quote) {
-      if (!subject.includes(quote)) throw Error('Not an exact quotation');
+      if (!subject.includes(quote)) throw Error('Quote the passage exactly.');
     },
   },
-}, { connection: { command: 'my-acp-agent' } });
+});
+console.log(result.status);
 ```
 
-A required `function` parameter must be a callable JavaScript value. CLI and MCP reject names or strings in its place. A processor may construct the function itself, as the review example does. The agent sees only the callback tools declared by its contract. Execution does not serialize the function or send it in the prompt.
+This uses the same host connection as the CLI. You can instead pass `{ connection: { command: 'my-acp-agent' } }` as the second argument. CLI and MCP callers cannot pass a function as JSON; they can run a processor that supplies one. Treat definitions and linked code as trusted executable files.
 
-Run `npm test` for the local end-to-end review, including a stdio ACP fixture and actual scoped MCP callbacks. No hosted model is needed.
-## Publishing to npm
+## Rundown integration and development
 
-GitHub Actions checks pushes and pull requests on Linux and Windows using Node 22.15, 24, and 26. A pushed version tag runs the same checks before `.github/workflows/publish.yml` publishes `@p10i/contractor` with npm provenance.
+The Contractor CLI selects its bundled [Rundown catalog](sources/commands.md). To include the same commands in an existing Rundown app, connect `npm:@p10i/contractor/commands`. To serve the Contractor tools to an MCP client over stdio, launch `npx @p10i/contractor --mcp`.
 
-Configure npm trusted publishing for **GitHub Actions**, owner `piontkovsk11andre1`, repository `contractor`, workflow filename `publish.yml`, with no environment name. The workflow uses GitHub OIDC. If npm requires an existing package to configure its trusted publisher, bootstrap the first public version under the `@p10i` scope and use the workflow for the next version.
+The [do-md templates](templates/) read definitions and generate JavaScript from validated data. The [Rundown modules](sources/modules/) resolve links, dispatch actions, and manage ACP sessions. From a source checkout, run `npm ci && npm run check` to validate the catalog and run the tests, including the two-session review with a local agent fixture.
 
-To release, commit matching versions in `package.json` and `package-lock.json`, push that commit, then push its exact `v<version>` tag. For example, `v0.1.0` publishes on `latest`; `v0.1.0-alpha.1` and `v0.1.0-rc.1` publish on `alpha` and `rc` respectively. A GitHub Release is not required.
+For maintainers: a `v<version>` tag matching the manifest and lockfile triggers the [npm publish workflow](.github/workflows/publish.yml). Stable versions publish to `latest`; alpha and RC versions use their respective dist-tags.

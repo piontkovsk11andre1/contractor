@@ -1,6 +1,6 @@
 {
   "name": "@p10i/contractor",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Markdown processors and agent contracts for Rundown",
   "repository": {
     "type": "git",
