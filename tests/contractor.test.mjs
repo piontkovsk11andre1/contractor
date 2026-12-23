@@ -119,15 +119,26 @@ test(
   "run the shipped review across two ACP sessions, using real scoped MCP and the recording command",
   { timeout: 20000 },
   async () => {
+    const events=[];
     const r = await run(
       {
         definition: processor,
         sources: [notes],
         parameters: { criteria: "Is the cutoff clear?" },
       },
-      { connection },
+      { connection,observe:e=>events.push(e) },
     );
     assert.deepEqual(r, { status: "completed" });
+    const starts=events.filter(e=>e.type.endsWith('.started'));
+    const contracts=starts.filter(e=>e.type==='contractor.contract.started');
+    assert.equal(contracts.length,2);
+    const parent=e=>starts.find(p=>p.operationId===e.parentOperationId);
+    assert.equal(parent(contracts[0]).attributes.sourceLine,3);
+    const callback=parent(contracts[1]);
+    assert.equal(callback.attributes.name,'submitReview');
+    assert.ok(callback.attributes.line>0);
+    assert.equal(parent(parent(callback)).type,'acp.session.started');
+    assert.doesNotMatch(JSON.stringify(events),/shortly before departure/);
   },
 );
 test("the JS API preserves callable arguments, settings precedence, and no-result", async () => {

@@ -92,6 +92,7 @@ function serverDescriptors(servers) {
 async function command(target,args,signal) {
   const catalog = await loadCommands(target.destination.path);
   const runtime = new Runtime(catalog, {
+    observability:state.context.observability,
     cwd: state.context.workdir,
     adapters: state.context.adapters,
   });
@@ -102,11 +103,15 @@ async function command(target,args,signal) {
   }
 }
 async function executeContract(doc, args, override, signal, root) {
+  return context.operation('contractor.contract',{definition:doc.path,revision:doc.revision},async()=>{
   argumentsFor(doc.params, args);
   const defaults = { ...state.defaults };
   if (!root) delete defaults.sessionId;
   const options = { ...defaults, ...override, ...doc.settings };
-  return (await program(doc)).execute(args, options, signal);
+  const result=await (await program(doc)).execute(args, options, signal);
+  context.observability.outcome(result.status);
+  return result;
+  });
 }
 async function prompt(doc,args,options,signal,callbacks,terminal) {
   const data = {
@@ -137,6 +142,7 @@ async function prompt(doc,args,options,signal,callbacks,terminal) {
       terminal,
       mcpServers: serverDescriptors(doc.servers),
     },
+    {definition:doc.path,revision:doc.revision},
   );
   return { status: result.status === "accepted" ? "completed" : "no-result" };
 }
@@ -159,11 +165,12 @@ function program(doc){
     },
     command:(index,args,signal)=>command(doc.targets[index],args,signal),
     callback(index,target,args,signal){
-      const params=doc.targets[index].local;
-      return {inputSchema:schema(params),handler:async(payload,ctx)=>{
+      const t=doc.targets[index],params=t.local;
+      const fields={definition:doc.path,line:t.line,name:t.name,type:t.type,terminal:t.terminal};
+      return {inputSchema:schema(params),handler:(payload,ctx)=>context.operation('contractor.callback',fields,async()=>{
         argumentsFor(params,payload);
         return await target({...args,...payload},ctx?.signal??signal)??null;
-      }};
+      })};
     },
     prompt:(...inputs)=>prompt(doc,...inputs)
   }));

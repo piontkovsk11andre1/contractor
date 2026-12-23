@@ -32,8 +32,17 @@ Check a document and its linked targets without executing actions.
 
 ```js
 const file=paths.resolve(context.workdir,input.definition);
-try { await load(file);return {valid:true,diagnostics:[]}; }
-catch(e){return {valid:false,diagnostics:[{file:e.file??file,line:e.line??1,message:e.message}]};}
+return context.operation('contractor.validate',{definition:file},async()=>{
+  try {
+    const doc=await load(file);
+    context.observe('contractor.validation',{kind:doc.kind,revision:doc.revision,diagnosticCount:0});
+    return {valid:true,diagnostics:[]};
+  }catch(e){
+    context.observability.outcome('invalid');
+    context.observe('contractor.validation',{diagnosticCount:1,line:e.line??1});
+    return {valid:false,diagnostics:[{file:e.file??file,line:e.line??1,message:e.message}]};
+  }
+});
 ```
 
 ## Method: settings

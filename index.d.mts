@@ -1,11 +1,19 @@
-import type { InvocationContext } from "@p10i/rundown";
+import type { InvocationContext, RuntimeOptions } from "@p10i/rundown";
 import { invokeAcp } from "@p10i/rundown/acp";
-export interface Host {
+export interface Host extends Pick<
+  RuntimeOptions,
+  "observe" | "captureContent" | "observability"
+> {
   cwd?: string;
   signal?: AbortSignal;
   context?: InvocationContext;
   connection?: Parameters<typeof invokeAcp>[1];
-  acp?: typeof invokeAcp;
+  acp?: (
+    ...args: [
+      ...Parameters<typeof invokeAcp>,
+      { definition: string; revision: string },
+    ]
+  ) => ReturnType<typeof invokeAcp>;
 }
 export interface Definition {
   definition: string;

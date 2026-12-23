@@ -70,6 +70,12 @@ console.log(result.status);
 
 This uses the same host connection as the CLI. You can instead pass `{ connection: { command: 'my-acp-agent' } }` as the second argument. CLI and MCP callers cannot pass a function as JSON; they can run a processor that supplies one. Treat definitions and linked code as trusted executable files.
 
+## Observability
+
+Pass `observe(event)` in the second argument to `validate`, `match`, `run` or `execute`. The observer receives Rundown operation events for validation, matching, processors, actions, contracts and callbacks. Match events include locations but omit captures. Contracts carry revision identifiers; callbacks and actions identify their Markdown lines. Use `operationId` and `parentOperationId` to follow nested calls without an exporter.
+
+Set `captureContent: true` to include ACP prompt and visible response text. When supplying an existing Rundown context or `observability`, configure observation there. A host-supplied `acp` adapter receives `{definition, revision}` as a fourth argument so it can identify the contract starting the worker.
+
 ## Rundown integration and development
 
 The Contractor CLI selects its bundled [Rundown catalog](sources/commands.md). To include the same commands in an existing Rundown app, connect `npm:@p10i/contractor/commands`. To serve the Contractor tools to an MCP client over stdio, launch `npx @p10i/contractor --mcp`.

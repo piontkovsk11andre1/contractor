@@ -4,9 +4,16 @@ const catalogURL = new URL("./sources/commands.md", import.meta.url);
 // The API keeps callable arguments in a closure. Only the public JSON command
 // arguments pass through Rundown's CLI/MCP argument validation.
 async function operate(name, input, host = {}) {
-  const moduleName={validate:'documents',match:'processors',run:'processors',execute:'contracts'}[name];
-  const lib=await loadModule(new URL(`./sources/modules/${moduleName}.md`,import.meta.url));
-  const dispatch=context=>lib[name](input,context,host);
+  const moduleName = {
+    validate: "documents",
+    match: "processors",
+    run: "processors",
+    execute: "contracts",
+  }[name];
+  const lib = await loadModule(
+    new URL(`./sources/modules/${moduleName}.md`, import.meta.url),
+  );
+  const dispatch = (context) => lib[name](input, context, host);
   if (host.context) return dispatch(host.context);
   const catalog = await loadCommands(catalogURL),
     commands = new Map(catalog.commands);
@@ -14,7 +21,11 @@ async function operate(name, input, host = {}) {
     ...commands.get(name),
     handler: (_, context) => dispatch(context),
   });
-  const runtime = new Runtime({ ...catalog, commands }, { cwd: host.cwd });
+  const { cwd, observability, observe, captureContent } = host;
+  const runtime = new Runtime(
+    { ...catalog, commands },
+    { cwd, observability, observe, captureContent },
+  );
   const { parameters, ...json } = input;
   try {
     return await runtime.invoke(name, json, { signal: host.signal });

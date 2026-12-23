@@ -6,6 +6,7 @@
 | --- | --- | --- | --- |
 | @p10i/do-md | javascript | documents | Template compiler and Markdown reader. |
 | node:fs/promises | javascript | fs | Load packaged grammars and source. |
+| node:crypto | javascript | crypto | Identify the exact Markdown revision being read. |
 
 ## Method: read
 
@@ -26,7 +27,8 @@ Run the packaged reader for the document kind. Preserve links and source lines b
 ### Implementation
 
 ```js
-const doc = new documents.Reader(await fs.readFile(file,'utf8'), {file});
+const source=await fs.readFile(file,'utf8');
+const doc = new documents.Reader(source, {file});
 const blocks = doc.parseDocument().children;
 const text = n => n.value ?? n.children.map(text).join('');
 const kind = blocks.some(b=>b.level===2 && text(b)==='Pattern') ? 'processor' : 'contract';
@@ -74,7 +76,7 @@ const reader={
   },
   end(){if(peek())fail(`Unexpected ${peek().type}`);}
 };
-const result={kind,path:file};
+const result={kind,path:file,revision:crypto.createHash('sha256').update(source).digest('hex')};
 try{main.execute(doc,result,null,{reader});}catch(e){throw sourceError??e;}
 return result;
 ```
