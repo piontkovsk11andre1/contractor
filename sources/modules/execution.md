@@ -1,184 +1,165 @@
-# Execution scope
+# Contract execution
 
 ## Dependencies
 
 | Source | Kind | Binding | Description |
 | --- | --- | --- | --- |
-| @p10i/do-md | javascript | documents | Render prompt templates. |
-| @p10i/rundown | javascript | rd | Invoke named commands. |
-| @p10i/rundown/acp | javascript | agent | Run scoped ACP sessions. |
+| ./generation.md | markdown | generator | Instantiate the output template. |
+| ./arguments.md | markdown | inputs | Validate arguments and describe agent tools. |
+| ./session.md | markdown | session | Render the prompt and invoke ACP. |
+| @p10i/rundown | javascript | rd | Run command targets. |
 
 ## Method: scope
 
-Bind the host and user defaults once per invocation. An action and an agent callback dispatch through the same target rules. Each child contract creates a new callback scope and must complete before its parent callback succeeds.
+Create a fresh program cache for one invocation. Nested contracts share its host capabilities and defaults.
 
 ### Parameters
 
 | Name | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | context | object | yes | | Rundown invocation. |
-| defaults | object | yes | | Validated user session settings. |
-| host | object | no | {} | Host integration options. |
+| defaults | object | yes | | Validated user settings. |
+| host | object | no | {} | Connection and adapter. |
 
 ### Returns
 
 | Type | Description |
 | --- | --- |
-| object | Argument validation and scoped execution functions. |
+| object | Operations for the processor and direct contract entry points. |
 
 ### Implementation
 
 ```js
-const state={context,defaults,host:host??{}};
-const {Writer}=documents,{Runtime,loadCommands}=rd,{invokeAcp}=agent;
-
-const validators = {
-  string: (v) => typeof v === "string",
-  "nonempty string": (v) => typeof v === "string" && v.length > 0,
-  number: Number.isFinite,
-  integer: Number.isSafeInteger,
-  boolean: (v) => typeof v === "boolean",
-  object: (v) => v !== null && typeof v === "object" && !Array.isArray(v),
-  array: Array.isArray,
-  function: (v) => typeof v === "function",
+const state = {context, defaults, host: host ?? {}, programs: new WeakMap()};
+return {
+  argumentsFor: inputs.check,
+  execute: (doc,args) => executeContract(state,doc,args,{},context.signal,true),
+  program: doc => program(state,doc)
 };
-function argumentsFor(parameters, args) {
-  if (!validators.object(args)) throw Error("Expected named arguments");
-  for (const key of Object.keys(args))
-    if (!parameters.some((p) => p.name === key))
-      throw Error(`Unknown argument: ${key}`);
-  for (const p of parameters) {
-    if (!Object.hasOwn(args, p.name) || args[p.name] === undefined) {
-      if (p.required)
-        throw Error(`Missing required ${p.type} argument: ${p.name}`);
-    } else if (!validators[p.type](args[p.name]))
-      throw Error(`Expected ${p.type} for ${p.name}`);
-  }
-  return args;
-}
-function schema(params) {
-  return {
-    type: "object",
-    properties: Object.fromEntries(
-      params.map((p) => [
-        p.name,
-        {
-          ...(p.type === "nonempty string"
-            ? { type: "string", minLength: 1 }
-            : { type: p.type }),
-          description: p.description,
-        },
-      ]),
-    ),
-    required: params.filter((p) => p.required).map((p) => p.name),
-    additionalProperties: false,
-  };
-}
-function serverDescriptors(servers) {
-  const expand = (p) => ({
-    ...p,
-    value: p.value.replace(/\$\{([A-Za-z_][\w]*)\}/g, (_, key) => {
-      if (!Object.hasOwn(process.env, key))
-        throw Error(`Missing host secret reference: ${key}`);
-      return process.env[key];
-    }),
-  });
-  return servers.map((s) =>
-    s.type
-      ? { ...s, headers: s.headers.map(expand) }
-      : { ...s, env: s.env.map(expand) },
-  );
-}
-async function command(target,args,signal) {
-  const catalog = await loadCommands(target.destination.path);
-  const runtime = new Runtime(catalog, {
-    observability:state.context.observability,
-    cwd: state.context.workdir,
-    adapters: state.context.adapters,
-  });
-  try {
-    return await runtime.invoke(target.destination.name, args, { signal });
-  } finally {
-    await runtime.close();
-  }
-}
-async function executeContract(doc, args, override, signal, root) {
-  return context.operation('contractor.contract',{definition:doc.path,revision:doc.revision},async()=>{
-  argumentsFor(doc.params, args);
-  const defaults = { ...state.defaults };
+```
+
+## Method: executeContract
+
+Apply user defaults, caller options and contract settings in order. Only the root inherits a resumed session ID.
+
+### Parameters
+
+| Name | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| state | object | yes | | Execution scope. |
+| doc | object | yes | | Contract definition. |
+| args | object | yes | | Named arguments. |
+| override | object | yes | | Call-site settings. |
+| signal | object | yes | | Cancellation. |
+| root | boolean | no | false | Direct invocation. |
+
+### Returns
+
+| Type | Description |
+| --- | --- |
+| object | Completion status. |
+
+### Implementation
+
+```js
+const {context} = state;
+return context.operation('contractor.contract', {definition:doc.path, revision:doc.revision}, async () => {
+  inputs.check(doc.params,args);
+  const defaults = {...state.defaults};
   if (!root) delete defaults.sessionId;
-  const options = { ...defaults, ...override, ...doc.settings };
-  const result=await (await program(doc)).execute(args, options, signal);
+  const options = {...defaults, ...override, ...doc.settings};
+  const executable = await program(state,doc);
+  const result = await executable.execute(args,options,signal);
   context.observability.outcome(result.status);
   return result;
-  });
-}
-async function prompt(doc,args,options,signal,callbacks,terminal) {
-  const data = {
-    args: Object.fromEntries(
-      doc.params
-        .filter((p) => p.type !== "function")
-        .map((p) => [p.name, args[p.name]]),
-    ),
-  };
-  const writer = new Writer(data);
-  documents.Template.compile(doc.template,{file:doc.path}).execute(writer, writer.context, data);
-  const connection =
-    state.host.connection ??
-    (process.env.CONTRACTOR_ACP_CONNECTION &&
-      JSON.parse(process.env.CONTRACTOR_ACP_CONNECTION));
-  if (!connection?.command)
-    throw Error(
-      "Configure a trusted ACP connection before executing a contract",
-    );
-  const result = await (state.host.acp ?? invokeAcp)(
-    state.context,
-    connection,
-    {
-      ...options,
-      signal,
-      prompt: writer.toMarkdown(),
-      callbacks,
-      terminal,
-      mcpServers: serverDescriptors(doc.servers),
-    },
-    {definition:doc.path,revision:doc.revision},
-  );
-  return { status: result.status === "accepted" ? "completed" : "no-result" };
-}
-const generator=await rundown.loadModule('./generation.md');
-const programs=new WeakMap();
-function program(doc){
-  if(!programs.has(doc)) programs.set(doc,generator.instantiate(doc,{
-    bind(names,body,forward){
-      return async (values,signal)=>{
-        signal.throwIfAborted();
-        const result=await body(...names.map(name=>values[name]));
-        if(!forward)return result;
-        signal.throwIfAborted();return forward(result,signal);
-      };
-    },
-    async contract(index,args,signal){
-      const t=doc.targets[index];
-      const result=await executeContract(t.child,args,t.settings,signal,false);
-      if(result.status!=='completed')throw Error(`${t.child.path}: ${result.status}`);
-    },
-    command:(index,args,signal)=>command(doc.targets[index],args,signal),
-    callback(index,target,args,signal){
-      const t=doc.targets[index],params=t.local;
-      const fields={definition:doc.path,line:t.line,name:t.name,type:t.type,terminal:t.terminal};
-      return {inputSchema:schema(params),handler:(payload,ctx)=>context.operation('contractor.callback',fields,async()=>{
-        argumentsFor(params,payload);
-        return await target({...args,...payload},ctx?.signal??signal)??null;
-      })};
-    },
-    prompt:(...inputs)=>prompt(doc,...inputs)
+});
+```
+
+## Method: program
+
+Bind generated targets to the operations of this execution scope once per definition.
+
+### Parameters
+
+| Name | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| state | object | yes | | Execution scope. |
+| doc | object | yes | | Linked document. |
+
+### Returns
+
+| Type | Description |
+| --- | --- |
+| object | Executable program. |
+
+### Implementation
+
+```js
+const {programs, context} = state;
+if (!programs.has(doc)) {
+  programs.set(doc, generator.instantiate(doc, {
+    bind: inputs.bind,
+    command: (index,args,signal) => command(context,doc.targets[index],args,signal),
+    contract: (index,args,signal) => child(state,doc.targets[index],args,signal),
+    callback: (index,...args) => inputs.callback(context,doc.targets[index],...args),
+    prompt: (...args) => session.prompt(state,doc,...args)
   }));
-  return programs.get(doc);
 }
-return {
-  argumentsFor,
-  execute:(doc,args)=>executeContract(doc,args,{},context.signal,true),
-  program,
-};
+return programs.get(doc);
+```
+
+## Method: child
+
+Require successful child completion before accepting the parent callback.
+
+### Parameters
+
+| Name | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| state | object | yes | | Execution scope. |
+| target | object | yes | | Child contract and settings. |
+| args | object | yes | | Mapped arguments. |
+| signal | object | yes | | Cancellation. |
+
+### Returns
+
+| Type | Description |
+| --- | --- |
+| void | Child completed. |
+
+### Implementation
+
+```js
+const result = await executeContract(state,target.child,args,target.settings,signal,false);
+if (result.status !== 'completed') throw Error(`${target.child.path}: ${result.status}`);
+```
+
+## Method: command
+
+Run the named command with the caller's tracing and adapters, then release its resources.
+
+### Parameters
+
+| Name | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| context | object | yes | | Caller. |
+| target | object | yes | | Linked command. |
+| args | object | yes | | Mapped arguments. |
+| signal | object | yes | | Cancellation. |
+
+### Returns
+
+| Type | Description |
+| --- | --- |
+| unknown | Command response. |
+
+### Implementation
+
+```js
+const catalog = await rd.loadCommands(target.destination.path);
+const runtime = new rd.Runtime(catalog, {
+  observability:context.observability, cwd:context.workdir, adapters:context.adapters
+});
+try { return await runtime.invoke(target.destination.name,args,{signal}); }
+finally { await runtime.close(); }
 ```

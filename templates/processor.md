@@ -1,11 +1,16 @@
-{%
-const r = options.reader;
-r.heading(1);
-r.heading(2, 'Parameters');
-ctx.params = r.table('Name', 'Type', 'Required', 'Description');
-r.heading(2, 'Pattern');
-ctx.template = r.fence('do-md');
-r.heading(2, 'Actions');
-ctx.targets = r.definitions(r.table('Name', 'Type', 'Description'));
-r.end();
-%}
+# {% doc.line().trim().notEmpty().as('title'); options.notes(doc); %}
+
+## Parameters
+
+{% options.prose(doc); doc.table().as('params'); options.notes(doc); %}
+
+## Pattern
+
+{% options.prose(doc); doc.codeBlock().as('template'); options.notes(doc); %}
+
+## Actions
+
+{% options.prose(doc); doc.table().as('index');
+   options.prose(doc);
+   doc.scope('details', entry => options.detail(entry));
+   doc.assertConsumed(); %}
